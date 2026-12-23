@@ -18,6 +18,9 @@ const FONTS = {
   b:  { file: 'montserrat-bold.ttf',       family: 'FlyerBold' },
   bi: { file: 'montserrat-bolditalic.ttf', family: 'FlyerBoldItalic' },
 };
+// Beide Grüntöne stammen direkt aus dem Logo
+const TEXT_GREEN = LOGO[2];  // dunkles Gras: Schrift
+const BAND_GREEN = LOGO[0];  // helles Grün: Balken
 const STORAGE_KEY = 'flyer-weyland-v2';
 const defaults = () => ({ order: [[1, 0, 2], [3, 4, 5]], text: {} });
 
@@ -118,7 +121,7 @@ function add(parent, tag, className, style = {}) {
 function renderPage(page, side) {
   page.textContent = '';
   for (const [top, bottom] of BANDS[side]) {
-    svg(page, 'rect', { x: 0, y: top, width: PAGE.width, height: bottom - top, fill: '#19b99a' });
+    svg(page, 'rect', { x: 0, y: top, width: PAGE.width, height: bottom - top, fill: BAND_GREEN.rgb });
   }
   for (const image of IMAGES.filter(({ panel }) => sideOf(panel) === side)) {
     const { file, y, w, h } = image;
@@ -131,7 +134,7 @@ function renderPage(page, side) {
   }
   for (const panel of state.order[side]) {
     for (const { id, text, x, y, size, font } of layout(panel)) {
-      const element = svg(page, 'text', { x, y, 'font-size': size, 'font-family': FONTS[font].family });
+      const element = svg(page, 'text', { x, y, 'font-size': size, 'font-family': FONTS[font].family, fill: TEXT_GREEN.rgb });
       element.textContent = text;
       element.onclick = () => focusField(id);
     }
@@ -218,7 +221,8 @@ async function createPdf() {
   const { PDFDocument, cmyk } = PDFLib;
   const doc = await PDFDocument.create({ updateMetadata: false });
   doc.registerFontkit(fontkit);
-  const color = cmyk(.72, 0, .51, 0);
+  const textColor = cmyk(...TEXT_GREEN.cmyk);
+  const bandColor = cmyk(...BAND_GREEN.cmyk);
   const { width, height, bleed } = PAGE;
 
   const fonts = {};
@@ -241,7 +245,7 @@ async function createPdf() {
     }
     page.setTrimBox(bleed, bleed, width - 2 * bleed, height - 2 * bleed);
     for (const [top, bottom] of BANDS[side]) {
-      page.drawRectangle({ x: 0, y: height - bottom, width, height: bottom - top, color });
+      page.drawRectangle({ x: 0, y: height - bottom, width, height: bottom - top, color: bandColor });
     }
     for (const image of IMAGES.filter(({ panel }) => sideOf(panel) === side)) {
       const { file, y, w, h } = image;
@@ -255,7 +259,7 @@ async function createPdf() {
     }
     for (const panel of state.order[side]) {
       for (const { text, x, y, size, font } of layout(panel)) {
-        page.drawText(text, { x, y: height - y, size, font: fonts[font], color });
+        page.drawText(text, { x, y: height - y, size, font: fonts[font], color: textColor });
       }
     }
   }
