@@ -2,14 +2,23 @@ const MM = 72 / 25.4;
 const PAGE = { width: 858.898, height: 612.283, bleed: 3 * MM };  // A4 quer + 3 mm Beschnitt
 const PANEL_WIDTHS = [[97, 100, 100], [100, 100, 97]];            // Wickelfalz: außen, innen (mm)
 const BANDS = [[[0, 26], [584.4, PAGE.height]], [[584.4, PAGE.height]]];
-const PANEL_NAMES = ['Kontakt', 'Themen', 'Titel', 'Für wen', 'Angebot', 'Über mich'];
-const FONTS = {  // Kürzel: Datei, CSS-Name, Oberlänge, Unterlänge
-  r:  { file: 'montserrat-regular.ttf',    family: 'FlyerRegular',    asc: .968, desc: .251 },
-  b:  { file: 'montserrat-bold.ttf',       family: 'FlyerBold',       asc: .968, desc: .251 },
-  bi: { file: 'montserrat-bolditalic.ttf', family: 'FlyerBoldItalic', asc: .968, desc: .251 },
-  a:  { file: 'arimo-regular.ttf',         family: 'FlyerList',       asc: .905, desc: .212 },
+const PANEL_NAMES = PANELS.map((panel) => panel.name);
+const MARGIN = { left: 6 * MM, right: 4 * MM };  // Abstand zum Falz bzw. Schnitt
+const LAST_LINE = 528;                          // tiefste Grundlinie über dem Fußlogo
+const STYLES = {
+  h:       { font: 'b',  size: 13, leading: 15.6 },
+  sub:     { font: 'b',  size: 11, leading: 13.4 },
+  text:    { font: 'r',  size: 11, leading: 13.4 },
+  title:   { font: 'bi', size: 13, leading: 19.5, center: true },
+  caption: { font: 'b',  size: 11, leading: 13.4, center: true },
 };
-const STORAGE_KEY = 'flyer-weyland-v1';
+const PARAGRAPH_GAP = 8;
+const FONTS = {
+  r:  { file: 'montserrat-regular.ttf',    family: 'FlyerRegular' },
+  b:  { file: 'montserrat-bold.ttf',       family: 'FlyerBold' },
+  bi: { file: 'montserrat-bolditalic.ttf', family: 'FlyerBoldItalic' },
+};
+const STORAGE_KEY = 'flyer-weyland-v2';
 const defaults = () => ({ order: [[1, 0, 2], [3, 4, 5]], text: {} });
 
 const $ = (selector) => document.querySelector(selector);
@@ -25,17 +34,77 @@ function save() {
 }
 
 const sideOf = (panel) => (panel < 3 ? 0 : 1);
-const textOf = ([id, , , , , , , original]) => state.text[id] ?? original;
+const textOf = (block) => state.text[block.id] ?? block.text;
 
-// Linker Rand, Breite und Verschiebung eines Feldes an seiner aktuellen Position
+// Linker Rand und Breite eines Feldes an seiner aktuellen Position
 function placement(panel) {
   const side = sideOf(panel);
   const index = state.order[side].indexOf(panel);
   const widths = PANEL_WIDTHS[side];
   const left = PAGE.bleed + widths.slice(0, index).reduce((sum, w) => sum + w, 0) * MM;
-  const originalLeft = PAGE.bleed + 99 * MM * (panel % 3);
-  const narrowNudge = widths[index] < 100 ? 1.5 * MM : 0;
-  return { left, width: widths[index] * MM, shift: left - originalLeft - narrowNudge };
+  return { left, width: widths[index] * MM };
+}
+
+const imageX = ({ panel, w }) => placement(panel).left + (placement(panel).width - w) / 2;
+
+// Bricht eine Zeile am Wortende um; Einrückungen bleiben erhalten
+function wrap(line, maxWidth) {
+  const indent = line.match(/^ */)[0];
+  const result = [];
+  let current = null;
+  for (const word of line.slice(indent.length).split(' ')) {
+    const next = current === null ? indent + word : `${current} ${word}`;
+    if (current !== null && measure.measureText(next).width > maxWidth) {
+      result.push(current);
+      current = indent + word;
+    } else current = next;
+  }
+  result.push(current);
+  return result;
+}
+
+// Ergibt alle Textzeilen eines Feldes. Vorschau und PDF nutzen dieselbe Berechnung.
+function layout(panel) {
+  const { left, width } = placement(panel);
+  const maxWidth = width - MARGIN.left - MARGIN.right;
+  const lines = [];
+  let baseline = null;
+  let previous = null;
+  for (const block of PANELS[panel].blocks) {
+    const { font, size, leading, center } = STYLES[block.type];
+    measure.font = `${size}px ${FONTS[font].family}`;
+    measure.fontKerning = 'none';
+    if (block.y) baseline = block.y;
+    else if (!previous) baseline = 54;
+    else if (previous === 'h') baseline += baseline < 100 ? 36 : 22;  // erste Überschrift bzw. weitere
+    else if (block.type === 'h') baseline += 34;
+    else if (block.type === 'sub') baseline += 30;
+    else if (previous === 'sub') baseline += 22;
+    else baseline += leading + PARAGRAPH_GAP;
+
+    let first = true;
+    let gap = false;
+    for (const raw of textOf(block).split('\n')) {
+      if (!raw.trim()) { gap = !first; continue; }
+      for (const text of wrap(raw, maxWidth)) {
+        if (!first) baseline += leading + (gap ? PARAGRAPH_GAP : 0);
+        const textWidth = measure.measureText(text).width;
+        const x = center ? left + (width - textWidth) / 2 : left + MARGIN.left;
+        lines.push({ id: block.id, text, x, y: baseline, size, font, tooWide: textWidth > maxWidth });
+        first = false;
+        gap = false;
+      }
+    }
+    previous = block.type;
+  }
+  return lines;
+}
+
+function svg(parent, tag, attributes) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  parent.append(element);
+  return element;
 }
 
 function add(parent, tag, className, style = {}) {
@@ -49,37 +118,54 @@ function add(parent, tag, className, style = {}) {
 function renderPage(page, side) {
   page.textContent = '';
   for (const [top, bottom] of BANDS[side]) {
-    add(page, 'div', 'band', { top: `${top}px`, height: `${bottom - top}px` });
+    svg(page, 'rect', { x: 0, y: top, width: PAGE.width, height: bottom - top, fill: '#19b99a' });
   }
-  for (const [panel, file, x, y, w, h] of IMAGES) {
-    if (sideOf(panel) !== side) continue;
-    add(page, 'img', '', {
-      left: `${x + placement(panel).shift}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`,
-    }).src = file;
+  for (const image of IMAGES.filter(({ panel }) => sideOf(panel) === side)) {
+    const { file, y, w, h } = image;
+    svg(page, 'image', { href: file, x: imageX(image), y, width: w, height: h, preserveAspectRatio: 'none' });
   }
-  for (const block of BLOCKS) {
-    const [id, panel, x, baseline, size, leading, font] = block;
-    if (sideOf(panel) !== side) continue;
-    const { family, asc, desc } = FONTS[font];
-    const element = add(page, 'div', 'text', {
-      left: `${x + placement(panel).shift}px`,
-      top: `${baseline - leading / 2 - (asc - desc) / 2 * size}px`,
-      font: `${size}px/${leading}px ${family}`,
-    });
-    element.contentEditable = 'plaintext-only';
-    element.textContent = textOf(block);
-    element.oninput = () => {
-      state.text[id] = element.innerText.replace(/\n$/, '');
-      save();
-      checkOverflow();
-    };
+  for (const panel of state.order[side]) {
+    for (const { id, text, x, y, size, font } of layout(panel)) {
+      const element = svg(page, 'text', { x, y, 'font-size': size, 'font-family': FONTS[font].family });
+      element.textContent = text;
+      element.onclick = () => focusField(id);
+    }
   }
   let foldX = PAGE.bleed;
   for (const width of PANEL_WIDTHS[side].slice(0, 2)) {
     foldX += width * MM;
-    add(page, 'div', 'fold guide', { left: `${foldX}px` });
+    svg(page, 'line', { x1: foldX, x2: foldX, y1: 0, y2: PAGE.height, class: 'fold guide' });
   }
-  add(page, 'div', 'trim guide');
+  svg(page, 'rect', { x: PAGE.bleed, y: PAGE.bleed, width: PAGE.width - 2 * PAGE.bleed,
+    height: PAGE.height - 2 * PAGE.bleed, class: 'trim guide' });
+}
+
+function focusField(id) {
+  const field = document.getElementById(id);
+  field.closest('details').open = true;
+  field.focus();
+  field.scrollIntoView({ block: 'center' });
+}
+
+function buildEditor() {
+  const editor = $('#editor');
+  editor.textContent = '';
+  for (const panel of PANELS) {
+    const group = add(editor, 'details', '');
+    add(group, 'summary', '').textContent = panel.name;
+    for (const block of panel.blocks) {
+      const field = add(group, 'textarea', block.type);
+      field.id = block.id;
+      field.value = textOf(block);
+      field.rows = field.value.split('\n').length + 1;
+      field.oninput = () => {
+        state.text[block.id] = field.value;
+        save();
+        pages.forEach(renderPage);
+        checkOverflow();
+      };
+    }
+  }
 }
 
 function renderOrderControls() {
@@ -103,24 +189,18 @@ function renderOrderControls() {
 }
 
 function checkOverflow() {
-  let problem = '';
-  for (const block of BLOCKS) {
-    const [, panel, x, baseline, size, leading, font] = block;
-    const { left, width, shift } = placement(panel);
-    const lowest = sideOf(panel) || baseline > 500 ? 584 : 590;
-    measure.font = `${size}px ${FONTS[font].family}`;
-    textOf(block).split('\n').forEach((line, i) => {
-      const tooWide = x + shift + measure.measureText(line).width > left + width - 2 * MM;
-      if (line && (tooWide || baseline + i * leading > lowest)) problem ||= line;
-    });
-  }
-  warning.textContent = problem ? `Achtung, ragt über das Feld hinaus: „${problem.slice(0, 40)}“` : '';
+  const problems = PANELS.flatMap((panel, index) => layout(index).filter((line) => {
+    const onImage = IMAGES.some((image) => image.panel === index
+      && line.y > image.y && line.y - line.size < image.y + image.h);
+    return line.tooWide || onImage || (line.y > LAST_LINE && sideOf(index) === 1);
+  }).map(() => panel.name));
+  warning.textContent = problems.length ? `Achtung, Text passt nicht: Feld „${problems[0]}“` : '';
 }
 
 function render() {
   pages.forEach(renderPage);
   renderOrderControls();
-  document.fonts.ready.then(checkOverflow);
+  checkOverflow();
 }
 
 async function loadBytes(file) {
@@ -141,7 +221,7 @@ async function createPdf() {
     fonts[key] = await doc.embedFont(await loadBytes(file), { features: { liga: false, kern: false } });
   }
   const images = {};
-  for (const file of new Set(IMAGES.map((image) => image[1]))) {
+  for (const file of new Set(IMAGES.map((image) => image.file))) {
     const bytes = await loadBytes(file);
     images[file] = file.endsWith('.png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
   }
@@ -153,20 +233,14 @@ async function createPdf() {
     for (const [top, bottom] of BANDS[side]) {
       page.drawRectangle({ x: 0, y: height - bottom, width, height: bottom - top, color });
     }
-    for (const [panel, file, x, y, w, h] of IMAGES) {
-      if (sideOf(panel) !== side) continue;
-      page.drawImage(images[file], { x: x + placement(panel).shift, y: height - y - h, width: w, height: h });
+    for (const image of IMAGES.filter(({ panel }) => sideOf(panel) === side)) {
+      const { file, y, w, h } = image;
+      page.drawImage(images[file], { x: imageX(image), y: height - y - h, width: w, height: h });
     }
-    for (const block of BLOCKS) {
-      const [, panel, x, baseline, size, leading, font] = block;
-      if (sideOf(panel) !== side) continue;
-      textOf(block).replace(/\r/g, '').replace(/\u00a0/g, ' ').split('\n').forEach((line, i) => {
-        if (!line) return;
-        page.drawText(line, {
-          x: x + placement(panel).shift, y: height - baseline - i * leading,
-          size, font: fonts[font], color,
-        });
-      });
+    for (const panel of state.order[side]) {
+      for (const { text, x, y, size, font } of layout(panel)) {
+        page.drawText(text, { x, y: height - y, size, font: fonts[font], color });
+      }
     }
   }
   return doc.save();
@@ -186,14 +260,13 @@ $('#guides').onchange = (event) => $('main').classList.toggle('hide-guides', !ev
 
 let resetArmed = false;
 $('#reset').onclick = ({ target }) => {
-  if (resetArmed) { state = defaults(); save(); render(); }
+  if (resetArmed) { state = defaults(); save(); buildEditor(); render(); }
   resetArmed = !resetArmed;
   target.textContent = resetArmed ? 'Wirklich? Nochmal klicken' : 'Alles zurücksetzen';
 };
 
-for (const { family, file } of Object.values(FONTS)) {
+Promise.all(Object.values(FONTS).map(({ family, file }) => {
   const face = new FontFace(family, `url(${file})`);
   document.fonts.add(face);
-  face.load();
-}
-render();
+  return face.load();
+})).then(() => { buildEditor(); render(); });
