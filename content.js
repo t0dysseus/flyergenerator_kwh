@@ -85,7 +85,7 @@ const PANELS = [
 // Bilder in pt. Waagerecht werden alle automatisch im Feld zentriert.
 const IMAGES = [
   { panel: 0, file: 'bild1.jpg',           y: 175.9, w: 182.2, h: 223.7 },
-  { panel: 2, file: 'logo1.png',           y: 269,   w: 109,   h: 108.3 },
+  { panel: 2, file: 'logo',                y: 269,   w: 109,   h: 109 },
   { panel: 4, file: 'mitarbeiter_max.jpg', y: 346.9, w: 163,   h: 148 },
-  ...[0, 1, 3, 4, 5].map((panel) => ({ panel, file: 'logo1.png', y: 536, w: 40, h: 39.8 })),
+  ...[0, 1, 3, 4, 5].map((panel) => ({ panel, file: 'logo', y: 536, w: 40, h: 40 })),
 ];

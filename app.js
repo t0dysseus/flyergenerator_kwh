@@ -122,7 +122,12 @@ function renderPage(page, side) {
   }
   for (const image of IMAGES.filter(({ panel }) => sideOf(panel) === side)) {
     const { file, y, w, h } = image;
-    svg(page, 'image', { href: file, x: imageX(image), y, width: w, height: h, preserveAspectRatio: 'none' });
+    if (file === 'logo') {
+      const group = svg(page, 'g', { transform: `translate(${imageX(image)} ${y}) scale(${w / 100})` });
+      for (const { d, rgb } of LOGO) svg(group, 'path', { d, fill: rgb });
+    } else {
+      svg(page, 'image', { href: file, x: imageX(image), y, width: w, height: h, preserveAspectRatio: 'none' });
+    }
   }
   for (const panel of state.order[side]) {
     for (const { id, text, x, y, size, font } of layout(panel)) {
@@ -211,7 +216,7 @@ async function loadBytes(file) {
 
 async function createPdf() {
   const { PDFDocument, cmyk } = PDFLib;
-  const doc = await PDFDocument.create();
+  const doc = await PDFDocument.create({ updateMetadata: false });
   doc.registerFontkit(fontkit);
   const color = cmyk(.72, 0, .51, 0);
   const { width, height, bleed } = PAGE;
@@ -221,21 +226,32 @@ async function createPdf() {
     fonts[key] = await doc.embedFont(await loadBytes(file), { features: { liga: false, kern: false } });
   }
   const images = {};
-  for (const file of new Set(IMAGES.map((image) => image.file))) {
-    const bytes = await loadBytes(file);
-    images[file] = file.endsWith('.png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+  for (const { file } of IMAGES.filter((image) => image.file !== 'logo')) {
+    const cmykFile = file.replace('.jpg', '_cmyk.jpg');
+    const bytes = await loadBytes(cmykFile);
+    assertCmyk(bytes, cmykFile);
+    images[file] = await doc.embedJpg(bytes);
   }
-
+  const bleedMm = Number($('#printer').value);
+  const crop = bleed - bleedMm * MM;  // Flyeralarm: nur 1 mm Beschnitt
   for (const side of [0, 1]) {
     const page = doc.addPage([width, height]);
-    page.setBleedBox(0, 0, width, height);
+    for (const box of ['setMediaBox', 'setCropBox', 'setBleedBox']) {
+      page[box](crop, crop, width - 2 * crop, height - 2 * crop);
+    }
     page.setTrimBox(bleed, bleed, width - 2 * bleed, height - 2 * bleed);
     for (const [top, bottom] of BANDS[side]) {
       page.drawRectangle({ x: 0, y: height - bottom, width, height: bottom - top, color });
     }
     for (const image of IMAGES.filter(({ panel }) => sideOf(panel) === side)) {
       const { file, y, w, h } = image;
-      page.drawImage(images[file], { x: imageX(image), y: height - y - h, width: w, height: h });
+      if (file === 'logo') {
+        for (const layer of LOGO) {
+          page.drawSvgPath(layer.d, { x: imageX(image), y: height - y, scale: w / 100, color: cmyk(...layer.cmyk) });
+        }
+      } else {
+        page.drawImage(images[file], { x: imageX(image), y: height - y - h, width: w, height: h });
+      }
     }
     for (const panel of state.order[side]) {
       for (const { text, x, y, size, font } of layout(panel)) {
@@ -243,14 +259,18 @@ async function createPdf() {
       }
     }
   }
-  return doc.save();
+  await addPdfX(doc, await loadBytes('ISOcoated_v2_300_eci.icc'));
+  const bytes = await doc.save();
+  bytes[7] = '6'.charCodeAt(0);  // PDF/X-4 basiert auf PDF 1.6
+  return bytes;
 }
 
 $('#download').onclick = async () => {
   try {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([await createPdf()], { type: 'application/pdf' }));
-    link.download = 'Flyer_Weyland_Wickelfalz_303x216mm.pdf';
+    const size = $('#printer').value === '1' ? '299x212' : '303x216';
+    link.download = `Flyer_Weyland_Wickelfalz_${size}mm_PDFX4.pdf`;
     link.click();
   } catch (error) {
     warning.textContent = `PDF-Fehler: ${error.message}`;

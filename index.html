@@ -9,7 +9,11 @@
 </head>
 <body>
   <header>
-    <button id="download">Druck-PDF erstellen</button>
+    <select id="printer">
+      <option value="3">Vistaprint / WIRmachenDRUCK (303 × 216 mm)</option>
+      <option value="1">Flyeralarm (299 × 212 mm)</option>
+    </select>
+    <button id="download">PDF/X-4 erstellen</button>
     <label><input type="checkbox" id="guides" checked> Falz- und Schnittlinien anzeigen</label>
     <button id="reset">Alles zurücksetzen</button>
     <span id="order"></span>
@@ -30,6 +34,8 @@
   <script src="pdf-lib.min.js"></script>
   <script src="fontkit.umd.min.js"></script>
   <script src="content.js"></script>
+  <script src="logo.js"></script>
+  <script src="pdfx.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
