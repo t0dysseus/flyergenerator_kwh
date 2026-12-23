@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Flyer-Generator Weyland</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <button id="download">Druck-PDF erstellen</button>
+    <label><input type="checkbox" id="guides" checked> Falz- und Schnittlinien anzeigen</label>
+    <button id="reset">Alles zurücksetzen</button>
+    <span id="order"></span>
+    <span id="warning"></span>
+  </header>
+  <main>
+    <h2>Außenseite</h2>
+    <div class="page"></div>
+    <h2>Innenseite</h2>
+    <div class="page"></div>
+  </main>
+  <script src="pdf-lib.min.js"></script>
+  <script src="fontkit.umd.min.js"></script>
+  <script src="content.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
